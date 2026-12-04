@@ -1,0 +1,21 @@
+{
+  "owner": "CybercentreCanada",
+  "umbrella_repo": "assemblyline",
+  "repos": [
+    "assemblyline-base",
+    "assemblyline-core",
+    "assemblyline-service-client",
+    "assemblyline-ui",
+    "assemblyline-ui-frontend",
+    "assemblyline-v4-service",
+    "assemblyline-mcp",
+    "assemblyline-rust"
+  ],
+  "branch": "master",
+  "branch_overrides": {"assemblyline-mcp": "main", "assemblyline-rust": "main"},
+  "scrub_patterns": ["\\bAL-\\d+\\b", "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"],
+  "staff_handles": [],
+  "staff_login_patterns": ["cccs"],
+  "max_body_chars": 4000,
+  "diff_mode": "full"
+}

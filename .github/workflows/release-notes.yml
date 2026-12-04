@@ -1,0 +1,100 @@
+# Draft Assemblyline release notes with the al-release-notes skill.
+# Manual only: Actions tab → "Draft release notes" → Run workflow.
+# Read-only: it never pushes, comments or edits releases.
+# A person copies the result into the GitHub draft release.
+name: Draft release notes
+
+on:
+  workflow_dispatch:            # = a "Run workflow" button with these input boxes
+    inputs:
+      release:
+        description: "Release label, e.g. 4.8.0.3"
+        required: true
+        type: string
+      base_tag:
+        description: "Optional start tag (default: newest stable tag shared by all 8 repos)"
+        required: false
+        type: string
+      end_ref:
+        description: "Optional end tag (default: each repo's main branch)"
+        required: false
+        type: string
+
+permissions:
+  contents: read              # read this repo's code; nothing else
+  copilot-requests: write     # allow Copilot CLI to run, billed to the org
+
+concurrency:
+  group: release-notes        # one run at a time
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest    # a fresh GitHub machine, wiped after the run
+    timeout-minutes: 20
+    env:
+      SKILL_DIR: .github/skills/al-release-notes
+      OUT_DIR: ${{ github.workspace }}/release-notes-out
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node (needed to install Copilot CLI)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Copilot CLI (pinned version)
+        # Pinned to the version tested locally. To upgrade: test locally, then change it here.
+        run: npm install -g @github/copilot@1.0.107
+
+      - name: Draft the notes with Copilot
+        env:
+          GITHUB_TOKEN: ${{ github.token }}           # Copilot CLI signs in with this
+          AL_NOTES_GITHUB_TOKEN: ${{ github.token }}  # fetch.py reads public PR data with this
+          # Inputs are passed as environment variables, never pasted into the
+          # script directly, so odd characters in an input can't run as commands.
+          RELEASE: ${{ inputs.release }}
+          BASE_TAG: ${{ inputs.base_tag }}
+          END_REF: ${{ inputs.end_ref }}
+        run: |
+          mkdir -p "$OUT_DIR"
+          PROMPT="Use the al-release-notes skill to draft release notes for Assemblyline release ${RELEASE}."
+          if [ -n "$BASE_TAG" ]; then PROMPT="$PROMPT Start from tag ${BASE_TAG}."; fi
+          if [ -n "$END_REF" ];  then PROMPT="$PROMPT End at tag ${END_REF}."; fi
+          PROMPT="$PROMPT Save prs.json, lines.json, notes.md and run.json to ${OUT_DIR}. Do not commit or push anything."
+          # Only the skill's Python scripts and file writes are allowed, so text in a
+          # PR description can't make the agent run other commands.
+          # No -s flag, so the log records which model answered.
+          copilot -p "$PROMPT" \
+            --model claude-opus-5-5 \
+            --allow-tool 'shell(python:*)' \
+            --allow-tool 'shell(python3:*)' \
+            --allow-tool 'write' \
+            --no-ask-user \
+            --share "$OUT_DIR/transcript.md"
+
+      - name: Re-check the draft (plain code, independent of the AI)
+        run: python "$SKILL_DIR/scripts/validate.py" --prs "$OUT_DIR/prs.json" --lines "$OUT_DIR/lines.json"
+
+      - name: Show the notes on the run page
+        if: always()
+        run: |
+          if [ -f "$OUT_DIR/notes.md" ]; then
+            cat "$OUT_DIR/notes.md" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No notes were produced. Download the files below and read transcript.md." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the files for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes-${{ inputs.release }}
+          path: ${{ env.OUT_DIR }}
+          retention-days: 30
